@@ -5,6 +5,9 @@ const Listing = require("./models/listing.js");
 const path = require("path");
 const methodOverride = require("method-override");
 const ejsMate = require("ejs-mate");
+const wrapAsync = require("./utils/wrapAsync.js");
+const ExpressError = require("./utils/ExpressError.js");
+const { listingSchema } = require("./schema.js");
 
 const MONGO_URL = "mongodb://127.0.0.1:27017/Musafir";
 
@@ -33,57 +36,112 @@ app.get("/", (req, res) => {
   res.send("Hi, I am root");
 });
 
+// Validate Listing
+const validateListing = (req, res, next) => {
+  let { error } = listingSchema.validate(req.body);
+  if (error) {
+    let errMsg = error.details.map((el) => el.message).join(",");
+    throw new ExpressError(400, errMsg);
+  } else {
+    next();
+  }
+};
+
 // Index Route
-app.get("/listings", async (req, res) => {
-  const allListing = await Listing.find({});
-  res.render("listings/index.ejs", { allListing });
-});
+app.get(
+  "/listings",
+  wrapAsync(async (req, res) => {
+    const allListing = await Listing.find({});
+    res.render("listings/index.ejs", { allListing });
+  }),
+);
 
 // New Route
 app.get("/listings/new", (req, res) => {
-    res.render("listings/new.ejs");
-})
-
-// READ (Show Route)
-app.get("/listings/:id", async (req, res) => {
-  let { id } = req.params;
-  const listing = await Listing.findById(id);
-  if (!listing) {
-    return res.status(404).send("Listing not found");
-  }
-  res.render("listings/show.ejs", { listing });
+  res.render("listings/new.ejs");
 });
 
+// READ (Show Route)
+app.get(
+  "/listings/:id",
+  wrapAsync(async (req, res) => {
+    let { id } = req.params;
+    const listing = await Listing.findById(id);
+    if (!listing) {
+      throw new ExpressError(404, "Listing not found");
+    }
+    res.render("listings/show.ejs", { listing });
+  }),
+);
+
 // Create Route
-app.post("/listings", async (req, res) => {
+app.post(
+  "/listings",
+  validateListing,
+  wrapAsync(async (req, res) => {
     // let {title, description, image, price, country, location} isko likhne ke bjaye hame new.ejs me hi listing[country] likh denge
+    // let result = listingSchema.validate(req.body);
+    // console.log(result);
+    // if(result.error) {
+    //   throw new ExpressError(400, result.error.details[0].message);
+    // } //inn sbko validate listing me paste kr diye hai
+    // if(!req.body.listing) {
+    //   throw new ExpressError(400, "Invalid Listing Data");
+    // }
     const newListing = new Listing(req.body.listing);
+    // if(!newListing.title) {
+    //   throw new ExpressError(400, "Title is missing");
+    // }
+    // if(!newListing.location) {
+    //   throw new ExpressError(400, "Location is missing");
+    // }
+    // if(!newListing.description) {
+    //   throw new ExpressError(400, "Description is missing");
+    // }
+
     await newListing.save();
     // console.log(listing);
     res.redirect("/listings");
-});
+  }),
+);
 
 // Edit Route
-app.get("/listings/:id/edit", async (req, res) => {
+app.get(
+  "/listings/:id/edit",
+  wrapAsync(async (req, res) => {
     let { id } = req.params;
     const listing = await Listing.findById(id);
-    res.render("listings/edit.ejs", {listing});
-});
+    if (!listing) {
+      throw new ExpressError(404, "Listing not found");
+    }
+    res.render("listings/edit.ejs", { listing });
+  }),
+);
 
 // Update route
-app.put("/listings/:id", async (req, res) => {
-  let { id } = req.params;
-  await Listing.findByIdAndUpdate(id, {...req.body.listing});
-  res.redirect(`/listings/${id}`);
-});
+app.put(
+  "/listings/:id",
+  validateListing,
+  wrapAsync(async (req, res) => {
+    // if(!req.body.listing) {
+    //   throw new ExpressError(400, "Invalid Listing Data");
+    // }
+    let { id } = req.params;
+    await Listing.findByIdAndUpdate(id, { ...req.body.listing });
+    res.redirect(`/listings/${id}`);
+  }),
+);
 
 // Delete Route
-app.delete("/listings/:id", async (req, res) => {
-  let { id } = req.params;
-  let deletedListing = await Listing.findByIdAndDelete(id);
-  console.log(deletedListing);
-  res.redirect("/listings");
-});
+app.delete(
+  "/listings/:id",
+  wrapAsync(async (req, res) => {
+    let { id } = req.params;
+    let deletedListing = await Listing.findByIdAndDelete(id);
+    console.log(deletedListing);
+    res.redirect("/listings");
+  }),
+);
 
 // Test Listing
 // app.get("/testListing", async (req, res) => {
@@ -99,6 +157,19 @@ app.delete("/listings/:id", async (req, res) => {
 //     console.log("sample was saved");
 //     res.send("successful testing");
 // });
+
+// add express error
+app.all("/{*any}", (req, res, next) => {
+  next(new ExpressError(404, "Page Not Found"));
+});
+
+// custom Error
+app.use((err, req, res, next) => {
+  let { statusCode = 500, message = "Something went wrong" } = err;
+  // res.status(statusCode).send(message);
+  res.status(statusCode).render("error.ejs", { message });
+  // res.send("Something went wrong");
+});
 
 //here we design the port number
 app.listen(8080, () => {
